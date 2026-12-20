@@ -1,94 +1,46 @@
 #include <Arduino.h>
+#include "Avisos.h"
 
-#define trig 5
-#define echo 6
-#define buzzer1 9
-#define buzzer2 13
-#define led 11
-#define som A0
-
-long duracao_pulso;
-int distancia_cm;
-int barulho;
+const byte trig = 5, echo = 6, buzzer1 = 9, buzzer2 = 13, led = 11, som = A0;
+Avisos avisos;
+uint32_t ultimaLeitura = 0;
+int distancia = 0;
+int ruido = 0;
 
 void setup() {
   pinMode(trig, OUTPUT);
+  pinMode(echo, INPUT);
   pinMode(buzzer1, OUTPUT);
   pinMode(buzzer2, OUTPUT);
   pinMode(led, OUTPUT);
-
-  pinMode(echo, INPUT);
   pinMode(som, INPUT);
-
   Serial.begin(9600);
-  Serial.println("=== Sistema Iniciado ===");
 }
 
-void Alarme() {
-  for (int i = 0; i < 50; i++) {
-    digitalWrite(buzzer1, HIGH);
-    digitalWrite(buzzer2, HIGH);
-    delay(50);
-    digitalWrite(buzzer1, LOW);
-    digitalWrite(buzzer2, LOW);
-    delay(50);
-  }
-}
-
-void medeDistancia() {
+int medirDistancia() {
   digitalWrite(trig, LOW);
   delayMicroseconds(2);
   digitalWrite(trig, HIGH);
   delayMicroseconds(10);
   digitalWrite(trig, LOW);
-
-  duracao_pulso = pulseIn(echo, HIGH);
-  distancia_cm = duracao_pulso * 0.034 / 2;
-
-  if (distancia_cm < 2 || distancia_cm > 400) {
-    distancia_cm = 0;
-  }
-}
-
-bool alertaDeObstaculo() {
-  if (distancia_cm > 0 && distancia_cm <= 30) {
-    int tempo_bipe = map(distancia_cm, 1, 30, 50, 300);
-
-    digitalWrite(buzzer1, HIGH);
-    digitalWrite(buzzer2, HIGH);
-    delay(50);
-    digitalWrite(buzzer1, LOW);
-    digitalWrite(buzzer2, LOW);
-    delay(tempo_bipe);
-
-    return true;
-  }
-  return false;
-}
-
-void VerificaBarulho() {
-  barulho = analogRead(som);
-
-  if (barulho >= 70) {
-    digitalWrite(led, HIGH);
-    delay(5000);
-    digitalWrite(led, LOW);
-  } else if (barulho >= 50 && barulho <= 69) {
-    Alarme();
-  }
+  // Limita a espera pelo eco mesmo com o sensor desconectado.
+  const unsigned long pulso = pulseIn(echo, HIGH, 25000UL);
+  const int cm = pulso * 17UL / 1000UL;
+  return cm >= 2 && cm <= 400 ? cm : 0;
 }
 
 void loop() {
-  medeDistancia();
-
-  Serial.print("Distancia: ");
-  Serial.print(distancia_cm);
-  Serial.print(" cm | Intensidade do Barulho: ");
-  Serial.println(analogRead(som));
-
-  if (!alertaDeObstaculo()) {
-    VerificaBarulho();
+  if (millis() - ultimaLeitura >= 100) {
+    ultimaLeitura = millis();
+    distancia = medirDistancia();
+    ruido = analogRead(som);
+    Serial.print("Distancia (cm): ");
+    Serial.print(distancia);
+    Serial.print(" | Som: ");
+    Serial.println(ruido);
   }
-
-  delay(100);
+  avisos.atualizar(millis(), distancia, ruido);
+  digitalWrite(led, avisos.luz);
+  digitalWrite(buzzer1, avisos.bipe);
+  digitalWrite(buzzer2, avisos.bipe);
 }
